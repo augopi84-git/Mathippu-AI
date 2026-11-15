@@ -1,8 +1,22 @@
 import React, { useMemo, useState } from 'react';
+import {
+  Chart as ChartJS,
+  CategoryScale,
+  LinearScale,
+  PointElement,
+  LineElement,
+  Tooltip,
+  Legend
+} from 'chart.js';
+import { Line } from 'react-chartjs-2';
 import { ArrowUpRight, BriefcaseBusiness, ShieldCheck, TrendingUp, Landmark, Sparkles } from 'lucide-react';
+import { COUNTRY_BENCHMARK_TRAJECTORIES } from '../data/historicalTrendData';
 
-const TOP_COUNT_OPTIONS = [1, 3, 5];
+ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Legend);
+
+const TOP_COUNT_OPTIONS = [3, 5, 10];
 const ASSET_TYPES = [
+  { id: 'all', label: 'All ideas' },
   { id: 'stocks', label: 'Stocks', accent: 'from-emerald-500/20 to-emerald-600/10', chip: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
   { id: 'etfs', label: 'ETFs', accent: 'from-blue-500/20 to-blue-600/10', chip: 'bg-blue-500/15 text-blue-300 border-blue-500/30' }
 ];
@@ -125,17 +139,70 @@ function getCountryRecommendations(country) {
 }
 
 export default function InvestmentAnalysisPage({ country, countries = [], onCountryChange }) {
-  const [assetType, setAssetType] = useState('stocks');
-  const [topN, setTopN] = useState(3);
+  const [assetType, setAssetType] = useState('all');
+  const [topN, setTopN] = useState(10);
 
   const countryId = country?.id || 'USA';
   const recommendations = useMemo(() => getCountryRecommendations(country), [country]);
+  const benchmarkTrend = COUNTRY_BENCHMARK_TRAJECTORIES[countryId];
   const countryOptions = useMemo(
     () => [...countries].sort((a, b) => a.name.localeCompare(b.name)),
     [countries]
   );
-  const assetList = recommendations[assetType] || recommendations.stocks;
+  const assetList = useMemo(() => {
+    const items = [
+      ...recommendations.stocks.map((item) => ({ ...item, assetType: 'stocks' })),
+      ...recommendations.etfs.map((item) => ({ ...item, assetType: 'etfs' }))
+    ];
+
+    return items
+      .filter((item) => assetType === 'all' || item.assetType === assetType)
+      .sort((a, b) => b.score - a.score);
+  }, [assetType, recommendations]);
   const topItems = assetList.slice(0, topN);
+  const trendChartData = useMemo(() => {
+    if (!benchmarkTrend?.history?.length) return null;
+
+    const baseIndex = benchmarkTrend.history[0].indexPrice;
+    return {
+      labels: benchmarkTrend.history.map((entry) => entry.period),
+      datasets: [{
+        label: `${benchmarkTrend.benchmark} (first year = 100)`,
+        data: benchmarkTrend.history.map((entry) => Math.round((entry.indexPrice / baseIndex) * 1000) / 10),
+        borderColor: '#176b52',
+        backgroundColor: 'rgba(23, 107, 82, 0.1)',
+        fill: true,
+        tension: 0.28,
+        pointRadius: 3,
+        pointHoverRadius: 5
+      }]
+    };
+  }, [benchmarkTrend]);
+  const trendChartOptions = useMemo(() => ({
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: { mode: 'index', intersect: false },
+    scales: {
+      x: {
+        grid: { color: 'rgba(29, 37, 33, 0.07)' },
+        ticks: { color: '#59615e', maxRotation: 0 }
+      },
+      y: {
+        grid: { color: 'rgba(29, 37, 33, 0.07)' },
+        ticks: { color: '#59615e' },
+        title: { display: true, text: 'Index (first year = 100)', color: '#59615e' }
+      }
+    },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: '#1d2521',
+        titleColor: '#ffffff',
+        bodyColor: '#f2f3ef',
+        callbacks: { label: (context) => `Index: ${context.parsed.y}` }
+      }
+    }
+  }), []);
 
   return (
     <div className="space-y-6">
@@ -179,7 +246,7 @@ export default function InvestmentAnalysisPage({ country, countries = [], onCoun
                 onClick={() => setAssetType(type.id)}
                 className={`px-4 py-2 rounded-xl border text-sm font-semibold transition-[color,background-color,border-color] duration-100 ease-out active:scale-[0.98] ${
                   assetType === type.id
-                    ? `${type.chip} shadow-lg`
+                    ? `${type.chip || 'bg-[#173f35] text-white border-[#173f35]'} shadow-sm`
                     : 'bg-slate-900/70 text-slate-300 border-slate-800 hover:text-white'
                 }`}
               >
@@ -195,9 +262,11 @@ export default function InvestmentAnalysisPage({ country, countries = [], onCoun
                 <button
                   key={count}
                   onClick={() => setTopN(count)}
+                  aria-pressed={topN === count}
+                  aria-label={`Show top ${count} ideas`}
                   className={`w-10 h-10 rounded-xl border text-sm font-bold transition-[color,background-color,border-color] duration-100 ease-out active:scale-[0.98] ${
                     topN === count
-                      ? 'bg-emerald-600 text-white border-emerald-500'
+                      ? 'bg-[#173f35] text-white border-[#173f35]'
                       : 'bg-slate-900 text-slate-300 border-slate-800 hover:text-white'
                   }`}
                 >
@@ -209,10 +278,49 @@ export default function InvestmentAnalysisPage({ country, countries = [], onCoun
         </div>
       </div>
 
+      <section className="glass-panel rounded-2xl border border-slate-800 p-5" aria-labelledby="benchmark-trend-title">
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h3 id="benchmark-trend-title" className="text-lg font-bold text-white">
+              {benchmarkTrend ? `${benchmarkTrend.benchmark} trend` : 'Market trend'}
+            </h3>
+            <p className="mt-1 text-xs text-slate-400">
+              Historical country benchmark, rebased to 100 at the first period. Not individual stock or ETF prices.
+            </p>
+          </div>
+          {benchmarkTrend?.history?.length > 0 && (
+            <span className="text-xs text-slate-500">
+              {benchmarkTrend.history[0].period}–{benchmarkTrend.history.at(-1).period}
+            </span>
+          )}
+        </div>
+        {trendChartData ? (
+          <div className="mt-4 h-64" role="img" aria-label={`${benchmarkTrend.benchmark} historical index trend chart`}>
+            <Line data={trendChartData} options={trendChartOptions} />
+          </div>
+        ) : (
+          <p className="mt-4 rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-6 text-sm text-slate-400">
+            Historical benchmark trend data is not available for {country?.name || 'this market'} yet.
+          </p>
+        )}
+      </section>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-lg font-bold text-white">Top {Math.min(topN, assetList.length)} suggestions</h3>
+          <p className="text-xs text-slate-400">Ranked by the existing analysis score across stocks and ETFs.</p>
+        </div>
+        {assetList.length < topN && (
+          <span className="text-xs text-slate-500">
+            {assetList.length} suggestions available; no filler picks added.
+          </span>
+        )}
+      </div>
+
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
         {topItems.map((item, index) => (
           <div
-            key={`${assetType}-${item.ticker}-${index}`}
+            key={`${item.assetType}-${item.ticker}-${index}`}
             className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"
           >
             <div className="flex items-start justify-between gap-3">
@@ -228,8 +336,17 @@ export default function InvestmentAnalysisPage({ country, countries = [], onCoun
                   </div>
                 </div>
               </div>
-              <div className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[10px] font-bold text-emerald-300">
-                {item.score}/100
+              <div className="flex flex-col items-end gap-1">
+                <span className={`rounded-full border px-2 py-1 text-[10px] font-bold ${
+                  item.assetType === 'stocks'
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700'
+                    : 'border-blue-500/30 bg-blue-500/10 text-blue-700'
+                }`}>
+                  {item.assetType === 'stocks' ? 'Stock' : 'ETF'}
+                </span>
+                <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[10px] font-bold text-emerald-700">
+                  {item.score}/100
+                </span>
               </div>
             </div>
 
@@ -240,7 +357,7 @@ export default function InvestmentAnalysisPage({ country, countries = [], onCoun
 
             <div className="mt-4 h-2.5 w-full rounded-full bg-slate-950 overflow-hidden">
               <div
-                className={`h-full rounded-full ${assetType === 'stocks' ? 'bg-emerald-500' : 'bg-blue-500'}`}
+                className={`h-full rounded-full ${item.assetType === 'stocks' ? 'bg-emerald-600' : 'bg-blue-600'}`}
                 style={{ width: `${item.score}%` }}
               />
             </div>
@@ -260,7 +377,7 @@ export default function InvestmentAnalysisPage({ country, countries = [], onCoun
             <span className="text-xs uppercase tracking-[0.18em] font-semibold">Momentum</span>
           </div>
           <p className="mt-3 text-sm text-slate-300 leading-relaxed">
-            Select the highest-conviction {assetType === 'stocks' ? 'equity names' : 'ETF vehicles'} with the strongest earnings and macro support.
+            Review top-ranked {assetType === 'all' ? 'stocks and ETFs' : assetType === 'stocks' ? 'equity names' : 'ETF vehicles'} with the strongest earnings and macro support.
           </p>
         </div>
 
