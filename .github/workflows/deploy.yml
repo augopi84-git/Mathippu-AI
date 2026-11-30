@@ -33,7 +33,24 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Deploy market-data proxy
+        if: ${{ vars.DEPLOY_MARKET_DATA_PROXY == 'true' }}
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+          VITE_MARKET_DATA_API_URL: ${{ vars.VITE_MARKET_DATA_API_URL }}
+        run: |
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$TWELVE_DATA_API_KEY" ] || [ -z "$VITE_MARKET_DATA_API_URL" ]; then
+            echo "::error::Set CLOUDFLARE_ACCOUNT_ID and VITE_MARKET_DATA_API_URL variables, plus CLOUDFLARE_API_TOKEN and TWELVE_DATA_API_KEY secrets."
+            exit 1
+          fi
+          npm exec -- wrangler deploy --config workers/market-data/wrangler.toml
+          printf '%s' "$TWELVE_DATA_API_KEY" | npm exec -- wrangler secret put TWELVE_DATA_API_KEY --config workers/market-data/wrangler.toml
+
       - name: Build static site
+        env:
+          VITE_MARKET_DATA_API_URL: ${{ vars.VITE_MARKET_DATA_API_URL }}
         run: npm run build
 
       - name: Setup Pages
