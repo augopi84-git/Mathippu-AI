@@ -11,6 +11,7 @@ import {
 import { Line } from 'react-chartjs-2';
 import { ArrowUpRight, BriefcaseBusiness, ShieldCheck, TrendingUp, Landmark, Sparkles } from 'lucide-react';
 import { COUNTRY_BENCHMARK_TRAJECTORIES } from '../data/historicalTrendData';
+import StockSignalPanel from './StockSignalPanel';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Legend);
 
@@ -236,6 +237,8 @@ export default function InvestmentAnalysisPage({ country, countries = [], onCoun
           </div>
         </div>
       </div>
+
+      <StockSignalPanel />
 
       <div className="glass-panel rounded-2xl border border-slate-800 p-5">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
